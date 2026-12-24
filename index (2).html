@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Placeholder Desk</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1fb;--card:#fff;--ink:#17204a;--mute:#5a6285;--line:#cfd5ee;--accent:#3346d3;--on:#fff;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10142b;--card:#191f3d;--ink:#e8ebfa;--mute:#a4abce;--line:#313967;--accent:#9aa8ff;--on:#10142b;--bad:#ffb4ab}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Bricolage Grotesque",system-ui,sans-serif}
+main,header{max-width:760px;margin:auto;padding:16px}
+h1{font-size:2.4rem;margin:16px 0 8px;line-height:1.1}
+h2{font-size:1.15rem;margin:0 0 6px;line-height:1.3}
+h2::first-letter{text-transform:uppercase}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:8px 12px}
+button{cursor:pointer}
+button.main,nav button[aria-current]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>input{flex:1;min-width:180px}
+article{background:var(--card);border-bottom:1px solid var(--line);padding:16px}
+.mute{color:var(--mute);font-size:.9rem}
+form{display:grid;gap:8px;margin:12px 0}
+.comment{border-left:3px solid var(--line);padding-left:12px;margin-top:12px;overflow-wrap:anywhere}
+.done span{text-decoration:line-through;color:var(--mute)}
+#msg{min-height:1.6em;margin:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Placeholder Desk</h1>
+  <nav>
+    <button data-tab="posts">Posts</button>
+    <button data-tab="users">People</button>
+    <button data-tab="todos">Todos</button>
+  </nav>
+</header>
+<main>
+  <div id="tools" class="row"></div>
+  <div id="msg" role="status"></div>
+  <div id="list"></div>
+</main>
+<script>
+const API = 'https://jsonplaceholder.typicode.com';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const data = {posts: [], users: [], todos: []};
+let tab = 'posts', query = '', author = '', limit = 10, localId = 1000;
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {'Content-Type': 'application/json; charset=UTF-8'},
+    body: body && JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return res.json();
+}
+const say = (text, bad) => {
+  $('#msg').textContent = text;
+  $('#msg').style.color = bad ? 'var(--bad)' : 'var(--mute)';
+};
+const name = id => data.users.find(u => u.id === id)?.name || 'Unknown';
+
+function tools() {
+  document.querySelectorAll('nav button').forEach(b =>
+    b.toggleAttribute('aria-current', b.dataset.tab === tab));
+  const people = data.users.map(u =>
+    `<option value="${u.id}" ${author == u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
+  $('#tools').innerHTML =
+    `<input id="search" type="search" aria-label="Search" placeholder="${{posts: 'Search posts, e.g. coding', users: 'Search people, e.g. Leanne', todos: 'Search todos, e.g. read'}[tab]}" value="${esc(query)}">` +
+    (tab !== 'users' ? `<select id="author" aria-label="Person"><option value="">Everyone</option>${people}</select>` : '') +
+    (tab === 'posts' ? '<button class="main" data-act="new">New post</button>' : '');
+}
+
+function form(post) {
+  return `<form data-id="${post?.id || ''}">
+    <input name="title" required aria-label="Title" placeholder="Title, e.g. My first week of learning to code" value="${esc(post?.title || '')}">
+    <textarea name="body" required rows="4" aria-label="Body" placeholder="e.g. This week I built my first web app and learned how to use an API.">${esc(post?.body || '')}</textarea>
+    <div class="row"><button class="main">${post ? 'Save changes' : 'Publish post'}</button>
+    <button type="button" data-act="cancel">Cancel</button></div></form>`;
+}
+
+function render() {
+  const q = query.toLowerCase();
+  const items = data[tab].filter(x =>
+    `${x.title || ''} ${x.body || ''} ${x.name || ''} ${x.email || ''}`.toLowerCase().includes(q) &&
+    (tab === 'users' || !author || x.userId == author));
+  const html = items.slice(0, limit).map(x => {
+    if (tab === 'posts') return `<article data-id="${x.id}">
+      <h2>${esc(x.title)}</h2><div class="mute">${esc(name(x.userId))}</div>
+      <p>${esc(x.body)}</p>
+      <div class="row"><button data-act="comments">Comments</button>
+      <button data-act="edit">Edit</button><button data-act="delete">Delete</button></div>
+      <div class="extra"></div></article>`;
+    if (tab === 'users') return `<article data-id="${x.id}">
+      <h2>${esc(x.name)}</h2>
+      <p>${esc(x.email)}<br>${esc(x.company.name)}, ${esc(x.address.city)}</p>
+      <button data-act="theirs">View posts</button></article>`;
+    return `<article data-id="${x.id}" class="${x.completed ? 'done' : ''}">
+      <label class="row"><input type="checkbox" ${x.completed ? 'checked' : ''}>
+      <span>${esc(x.title)}</span></label><div class="mute">${esc(name(x.userId))}</div></article>`;
+  }).join('');
+  $('#list').innerHTML = (html || '<article>Nothing matches. Try another search.</article>') +
+    (items.length > limit ? '<p><button data-act="more">Show more</button></p>' : '');
+}
+
+// JSONPlaceholder returns Latin filler text, so show English sample text instead
+const topics = ['study habits','healthy cooking','morning exercise','saving money','learning to code','reading more','time management','gardening at home','public speaking','staying organised'];
+const angles = ['A beginner’s guide to','Five lessons from','My first week of','Common mistakes in','Why I enjoy','Simple tips for','What I wish I knew about','Making time for','A fresh look at','Getting better at'];
+const tasks = ['Read about','Make notes on','Plan a session on','Ask a friend about','Write a summary of','Watch a video on','Practise','Review progress on','Set a goal for','Share ideas on','Research','Start a journal on','Make a checklist for','Join a group on','Prepare a talk on','Find a book on','Schedule time for','Reflect on','Try something new in','Teach someone about'];
+const replies = ['Thanks for sharing. This was really helpful.','I tried this last week and it worked well for me.','Great points. Could you write more about this?','I had not thought of it that way before.','Clear and easy to follow. Well done.'];
+function english() {
+  data.posts.forEach((p, i) => {
+    const topic = topics[i % 10];
+    p.title = `${angles[Math.floor(i / 10) % 10]} ${topic}`;
+    p.body = `Here are some thoughts on ${topic}. Start small, stay consistent and note what works for you. A little effort each day adds up over time.`;
+  });
+  data.todos.forEach((t, i) => t.title = `${tasks[Math.floor(i / 10) % 20]} ${topics[i % 10]}`);
+}
+
+async function load() {
+  say('Loading…');
+  try {
+    [data.posts, data.users, data.todos] = await Promise.all(['/posts', '/users', '/todos'].map(p => api(p)));
+    english();
+    say('Connected to JSONPlaceholder.');
+    tools(); render();
+  } catch (e) {
+    say(`Couldn’t load data: ${e.message}. Check your connection.`, true);
+    $('#list').innerHTML = '<button data-act="retry">Try again</button>';
+  }
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) { tab = b.dataset.tab; query = ''; author = ''; limit = 10; tools(); render(); return; }
+  const card = b.closest('article');
+  const id = Number(card?.dataset.id);
+  const post = data.posts.find(p => p.id === id);
+  const act = b.dataset.act;
+  try {
+    if (act === 'retry') load();
+    if (act === 'more') { limit += 10; render(); }
+    if (act === 'cancel') render();
+    if (act === 'new') { $('#list').insertAdjacentHTML('afterbegin', `<article>${form()}</article>`); $('#list input').focus(); }
+    if (act === 'edit') card.querySelector('.extra').innerHTML = form(post);
+    if (act === 'theirs') { tab = 'posts'; author = id; query = ''; limit = 10; tools(); render(); }
+    if (act === 'comments') {
+      b.disabled = true;
+      const list = id > 1000 ? [] : await api(`/posts/${id}/comments`);
+      card.querySelector('.extra').innerHTML = list.map(c =>
+        `<div class="comment"><strong>${esc(c.email)}</strong><br>${esc(replies[c.id % 5])}</div>`).join('') || '<p>No comments yet.</p>';
+      b.disabled = false;
+    }
+    if (act === 'delete') {
+      if (b.textContent === 'Delete') { b.textContent = 'Confirm delete'; return; }
+      if (id <= 1000) await api(`/posts/${id}`, 'DELETE');
+      data.posts = data.posts.filter(p => p.id !== id);
+      render(); say('Post deleted.');
+    }
+  } catch (err) { b.disabled = false; say(`${err.message}. Try again.`, true); }
+});
+
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, id = Number(f.dataset.id), button = f.querySelector('.main');
+  const body = {title: f.elements.title.value.trim(), body: f.elements.body.value.trim()};
+  button.disabled = true;
+  try {
+    if (id) {
+      // Posts created here don't exist on the server, so update them locally only
+      if (id <= 1000) await api(`/posts/${id}`, 'PATCH', body);
+      Object.assign(data.posts.find(p => p.id === id), body);
+      say('Changes saved.');
+    } else {
+      const made = await api('/posts', 'POST', {...body, userId: Number(author) || 1});
+      data.posts.unshift({...made, id: ++localId});
+      query = ''; tools(); say('Post published.');
+    }
+    render();
+  } catch (err) { button.disabled = false; say(`${err.message}. Try again.`, true); }
+});
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'search') { query = e.target.value; limit = 10; render(); }
+  if (e.target.id === 'author') { author = e.target.value; limit = 10; render(); }
+});
+document.addEventListener('change', async e => {
+  const box = e.target;
+  if (box.type !== 'checkbox') return;
+  const todo = data.todos.find(t => t.id === Number(box.closest('article').dataset.id));
+  try {
+    await api(`/todos/${todo.id}`, 'PATCH', {completed: box.checked});
+    todo.completed = box.checked; say('Todo updated.');
+  } catch (err) { say(`${err.message}. Try again.`, true); }
+  render();
+});
+load();
+</script>
+</body>
+</html>
